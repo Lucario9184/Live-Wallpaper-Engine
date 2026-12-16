@@ -8,11 +8,13 @@
 import Foundation
 import AppKit
 import UniformTypeIdentifiers
+import Combine
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     var windows: [WallpaperWindow] = []
-    var currentURL: URL?
-
+    let library = WallpaperLibrary()
+    var accessedURL: URL?          // currently open security-scoped URL
+    
     func applicationDidFinishLaunching(_ notification: Notification) {
         rebuild()
         NotificationCenter.default.addObserver(
@@ -35,24 +37,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     var renderers: [WallpaperRenderer] = []
-    enum Mode { case video, web, metal }
-    var mode: Mode = .video
     
     func makeRenderer() -> WallpaperRenderer? {
-        switch mode {
+        guard let item = library.active else {
+            return WebRenderer(html: demoHTML)   // nothing selected yet: show the demo
+        }
+
+        accessedURL?.stopAccessingSecurityScopedResource()
+        accessedURL = nil
+
+        switch item.kind {
         case .metal:
             return MetalRenderer()
-        case .web:
-            return WebRenderer(html: demoHTML)
         case .video:
-            guard let url = currentURL
-                    ?? WallpaperStore.load()
-                    ?? Bundle.main.url(forResource: "wallpaper", withExtension: "mp4") else {
-                print("No wallpaper available")
-                return nil
-            }
-            currentURL = url
+            guard let url = library.resolve(item) else { return nil }
+            accessedURL = url
             return VideoRenderer(url: url)
+        case .web:
+            guard let folder = library.resolve(item) else { return nil }
+            accessedURL = folder
+            return WebRenderer(fileURL: folder.appendingPathComponent("index.html"))
         }
     }
 
@@ -85,19 +89,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         renderers.forEach { shouldPlay ? $0.play() : $0.pause() }
     }
     
-    @objc func chooseVideo() {
+    @objc func addVideo() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.movie, .mpeg4Movie, .quickTimeMovie]
         panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
         NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url,
+              let item = library.importVideo(from: url) else { return }
+        activate(item)
+    }
 
-        if panel.runModal() == .OK, let url = panel.url {
-            currentURL?.stopAccessingSecurityScopedResource()
-            WallpaperStore.save(url)
-            _ = url.startAccessingSecurityScopedResource()
-            currentURL = url
-            rebuild()
+    @objc func addWebFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.message = "Choose a folder that contains index.html"
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+
+        guard FileManager.default.fileExists(atPath: folder.appendingPathComponent("index.html").path) else {
+            let alert = NSAlert()
+            alert.messageText = "No index.html found"
+            alert.informativeText = "The folder needs an index.html at its top level."
+            alert.runModal()
+            return
         }
+        guard let item = library.add(url: folder, kind: .web) else { return }
+        activate(item)
+    }
+
+    func activate(_ item: WallpaperItem) {
+        library.activeID = item.id
+        rebuild()
+        objectWillChange.send()      // refresh the menu checkmark
+    }
+
+    func remove(_ item: WallpaperItem) {
+        library.remove(item)
+        rebuild()
+        objectWillChange.send()
     }
 }
