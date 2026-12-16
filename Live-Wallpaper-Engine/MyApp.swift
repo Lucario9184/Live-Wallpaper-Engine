@@ -39,6 +39,11 @@ struct MenuContent: View {
         Button("Add Video…") { delegate.addVideo() }
         Button("Add Web Folder…") { delegate.addWebFolder() }
         Divider()
+        Toggle("Launch at Login", isOn: Binding(
+            get: { delegate.launchAtLogin },
+            set: { delegate.launchAtLogin = $0 }
+        ))
+        Divider()
         Button("Quit") { NSApplication.shared.terminate(nil) }
     }
 }

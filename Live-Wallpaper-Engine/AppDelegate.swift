@@ -1,10 +1,4 @@
-//
-//  AppDelegate.swift
-//  MyApp
-//
-//  Created by Shobhit Soam on 15/12/26.
-//
-
+import ServiceManagement
 import Foundation
 import AppKit
 import UniformTypeIdentifiers
@@ -128,5 +122,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         library.remove(item)
         rebuild()
         objectWillChange.send()
+    }
+    var launchAtLogin: Bool {
+        get { SMAppService.mainApp.status == .enabled }
+        set {
+            do {
+                if newValue {
+                    try SMAppService.mainApp.register()
+                } else {
+                    try SMAppService.mainApp.unregister()
+                }
+            } catch {
+                print("LOGIN: failed:", error)
+            }
+            objectWillChange.send()   // refresh the menu checkmark
+        }
     }
 }
