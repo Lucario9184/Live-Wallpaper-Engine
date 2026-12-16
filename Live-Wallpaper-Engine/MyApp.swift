@@ -16,15 +16,10 @@ struct MenuContent: View {
 
     var body: some View {
         ForEach(delegate.library.items) { item in
-            Button {
-                delegate.activate(item)
-            } label: {
-                if item.id == delegate.library.activeID {
-                    Label(item.name, systemImage: "checkmark")
-                } else {
-                    Text(item.name)
-                }
-            }
+            Toggle(item.name, isOn: Binding(
+                get: { delegate.library.activeID == item.id },
+                set: { _ in delegate.activate(item) }
+            ))
         }
 
         if !delegate.library.items.isEmpty {
@@ -32,6 +27,15 @@ struct MenuContent: View {
                 ForEach(delegate.library.items.filter { $0.kind != .metal }) { item in
                     Button(item.name) { delegate.remove(item) }
                 }
+            }
+        }
+        Menu("Rotate Wallpapers") {
+            ForEach([0, 1, 5, 15, 30, 60], id: \.self) { minutes in
+                Toggle(minutes == 0 ? "Off" : "Every \(minutes) min",
+                       isOn: Binding(
+                           get: { delegate.rotationMinutes == minutes },
+                           set: { _ in delegate.rotationMinutes = minutes }
+                       ))
             }
         }
 

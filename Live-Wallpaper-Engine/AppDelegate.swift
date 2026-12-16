@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         ) { [weak self] _ in
             self?.updatePlayback()
         }
+        updateRotation()
     }
 
     var renderers: [WallpaperRenderer] = []
@@ -137,5 +138,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             }
             objectWillChange.send()   // refresh the menu checkmark
         }
+    }
+    private var rotationTimer: Timer?
+
+    /// 0 means off
+    var rotationMinutes: Int {
+        get { UserDefaults.standard.integer(forKey: "rotationMinutes") }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "rotationMinutes")
+            updateRotation()
+            objectWillChange.send()      // refresh the menu checkmark
+        }
+    }
+
+    func updateRotation() {
+        rotationTimer?.invalidate()
+        rotationTimer = nil
+        guard rotationMinutes > 0 else { return }
+
+        rotationTimer = Timer.scheduledTimer(withTimeInterval: TimeInterval(rotationMinutes * 60),
+                                             repeats: true) { [weak self] _ in
+            self?.advance()
+        }
+    }
+
+    func advance() {
+        // Don't switch while the desktop is fully covered
+        guard windows.contains(where: { $0.occlusionState.contains(.visible) }) else { return }
+
+        let items = library.items
+        guard items.count > 1 else { return }
+        let current = items.firstIndex { $0.id == library.activeID } ?? -1
+        activate(items[(current + 1) % items.count])
     }
 }
