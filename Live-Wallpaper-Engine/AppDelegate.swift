@@ -1,15 +1,22 @@
 import ServiceManagement
-import Foundation
 import AppKit
 import UniformTypeIdentifiers
 import Combine
 import IOKit.ps
 
+/// Owns the wallpaper windows and coordinates rendering, library actions, rotation, and power handling.
 final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
+    // MARK: - Properties
+
     var windows: [WallpaperWindow] = []
     let library = WallpaperLibrary()
-    var accessedURL: URL?          // currently open security-scoped URL
-    
+    var accessedURL: URL? // Currently open security-scoped URL.
+    var renderers: [WallpaperRenderer] = []
+    private var rotationTimer: Timer?
+
+    // MARK: - Lifecycle
+
+    /// Creates the wallpaper windows and begins observing display and power changes.
     func applicationDidFinishLaunching(_ notification: Notification) {
         rebuild()
         NotificationCenter.default.addObserver(
@@ -33,13 +40,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         watchPowerSource()
     }
 
-    var renderers: [WallpaperRenderer] = []
-    
+    // MARK: - Rendering
+
+    /// Creates the renderer for the active item, or the built-in demo when none is selected.
     func makeRenderer() -> WallpaperRenderer? {
         guard let item = library.active else {
-            return WebRenderer(html: demoHTML)   // nothing selected yet: show the demo
+            return WebRenderer(html: demoHTML)
         }
 
+        // Each call stops the previous scope before resolving the selected item. Resolving a video
+        // or web item starts access again, leaving its URL active for the renderer.
         accessedURL?.stopAccessingSecurityScopedResource()
         accessedURL = nil
 
@@ -57,35 +67,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
+    /// Rebuilds one wallpaper window and renderer for each connected screen.
     func rebuild() {
         renderers.forEach { $0.pause() }
         renderers.removeAll()
         windows.forEach { $0.close() }
 
         windows = NSScreen.screens.compactMap { screen in
-            guard let r = makeRenderer() else { return nil }
-            let w = WallpaperWindow(screen: screen)
-            w.backgroundColor = .black
-            r.setMaxFPS(effectiveFPS)       // add this line
-            r.attach(to: w)
-            if powerAllowsPlayback { r.play() }   // replaces the plain r.play()
-            renderers.append(r)
-            w.orderFrontRegardless()
+            guard let renderer = makeRenderer() else { return nil }
+            let window = WallpaperWindow(screen: screen)
+            window.backgroundColor = .black
+            renderer.setMaxFPS(effectiveFPS)
+            renderer.attach(to: window)
+            if powerAllowsPlayback { renderer.play() }
+            renderers.append(renderer)
+            window.orderFrontRegardless()
             NotificationCenter.default.addObserver(
                 forName: NSWindow.didChangeOcclusionStateNotification,
-                object: w, queue: .main
+                object: window, queue: .main
             ) { [weak self] _ in
                 self?.updatePlayback()
             }
-            return w
+            return window
         }
     }
+
+    /// Plays renderers only while at least one wallpaper window is visible and power settings allow it.
     func updatePlayback() {
         let anyVisible = windows.contains { $0.occlusionState.contains(.visible) }
         let shouldPlay = anyVisible && powerAllowsPlayback
         renderers.forEach { shouldPlay ? $0.play() : $0.pause() }
     }
-    
+
+    // MARK: - Library actions
+
+    /// Imports a video selected in the system file picker and activates it.
     @objc func addVideo() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.movie, .mpeg4Movie, .quickTimeMovie]
@@ -96,6 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         activate(item)
     }
 
+    /// Adds a folder containing a top-level index.html file and activates it.
     @objc func addWebFolder() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
@@ -115,17 +132,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         activate(item)
     }
 
+    /// Selects an item, rebuilds its windows, and refreshes the menu selection.
     func activate(_ item: WallpaperItem) {
         library.activeID = item.id
         rebuild()
-        objectWillChange.send()      // refresh the menu checkmark
+        objectWillChange.send()
     }
 
+    /// Removes an item and refreshes the wallpaper windows and menu.
     func remove(_ item: WallpaperItem) {
         library.remove(item)
         rebuild()
         objectWillChange.send()
     }
+
+    /// Reports whether the app is registered to launch at login and updates that registration.
     var launchAtLogin: Bool {
         get { SMAppService.mainApp.status == .enabled }
         set {
@@ -138,21 +159,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             } catch {
                 print("LOGIN: failed:", error)
             }
-            objectWillChange.send()   // refresh the menu checkmark
+            objectWillChange.send()
         }
     }
-    private var rotationTimer: Timer?
 
-    /// 0 means off
+    // MARK: - Rotation
+
+    /// The saved interval in minutes; zero disables rotation.
     var rotationMinutes: Int {
         get { UserDefaults.standard.integer(forKey: "rotationMinutes") }
         set {
             UserDefaults.standard.set(newValue, forKey: "rotationMinutes")
             updateRotation()
-            objectWillChange.send()      // refresh the menu checkmark
+            objectWillChange.send()
         }
     }
 
+    /// Restarts the rotation timer using the currently saved interval.
     func updateRotation() {
         rotationTimer?.invalidate()
         rotationTimer = nil
@@ -164,8 +187,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
+    /// Advances to the next item only while some part of the desktop remains visible.
     func advance() {
-        // Don't switch while the desktop is fully covered
+        // Don't switch while the desktop is fully covered.
         guard windows.contains(where: { $0.occlusionState.contains(.visible) }) else { return }
 
         let items = library.items
@@ -173,15 +197,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         let current = items.firstIndex { $0.id == library.activeID } ?? -1
         activate(items[(current + 1) % items.count])
     }
+
     // MARK: - Power & frame rate
 
+    /// Reports whether the current power source is battery.
     var isOnBattery: Bool {
         let info = IOPSCopyPowerSourcesInfo().takeRetainedValue()
         guard let type = IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() else { return false }
         return (type as String) == kIOPSBatteryPowerValue
     }
 
-    /// 0 = Auto
+    /// The saved frame-rate cap; zero selects the automatic value.
     var frameRateCap: Int {
         get { UserDefaults.standard.integer(forKey: "frameRateCap") }
         set {
@@ -191,6 +217,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
+    /// Whether playback should pause when the Mac runs on battery.
     var pauseOnBattery: Bool {
         get { UserDefaults.standard.bool(forKey: "pauseOnBattery") }
         set {
@@ -200,6 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
+    /// Chooses the renderer frame rate from the saved cap, display, and power state.
     var effectiveFPS: Int {
         let screenMax = NSScreen.main?.maximumFramesPerSecond ?? 60
         if frameRateCap > 0 { return min(frameRateCap, screenMax) }
@@ -207,21 +235,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         return saving ? 15 : min(30, screenMax)
     }
 
+    /// Reports whether current power settings allow wallpaper playback.
     var powerAllowsPlayback: Bool {
         if ProcessInfo.processInfo.isLowPowerModeEnabled { return false }
         if pauseOnBattery && isOnBattery { return false }
         return true
     }
 
+    /// Applies the current frame-rate choice to every renderer.
     func applyFPS() {
         renderers.forEach { $0.setMaxFPS(effectiveFPS) }
     }
 
+    /// Refreshes both the frame rate and playback state after a power-source change.
     func applyPower() {
         applyFPS()
         updatePlayback()
     }
 
+    /// Registers a run-loop callback so power-source changes update playback and frame rate.
     func watchPowerSource() {
         let ctx = Unmanaged.passUnretained(self).toOpaque()
         let source = IOPSNotificationCreateRunLoopSource({ ctx in

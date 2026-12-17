@@ -1,17 +1,27 @@
 import AppKit
 import MetalKit
 
+/// Values passed to the fragment shader for each frame.
 struct Uniforms {
     var resolution: SIMD2<Float>
     var time: Float
 }
 
+/// Draws the built-in Metal wallpaper with an MTKView.
 final class MetalRenderer: NSObject, WallpaperRenderer, MTKViewDelegate {
+    // MARK: - Properties
+
     private let queue: MTLCommandQueue
     private let pipeline: MTLRenderPipelineState
     private let view: MTKView
     private var time: Float = 0
 
+    // MARK: - Lifecycle
+
+    /// Builds the Metal pipeline and configures the view for continuous drawing.
+    ///
+    /// The force unwraps intentionally fail at startup when the device, shader library,
+    /// or command queue is unavailable; silently continuing would leave a blank wallpaper.
     override init() {
         let device = MTLCreateSystemDefaultDevice()!
         let library = device.makeDefaultLibrary()!
@@ -32,17 +42,25 @@ final class MetalRenderer: NSObject, WallpaperRenderer, MTKViewDelegate {
         view.delegate = self
     }
 
+    // MARK: - Rendering
+
+    /// Adds the Metal view to the window and resizes it with the window.
     func attach(to window: NSWindow) {
         view.frame = window.contentView?.bounds ?? .zero
         view.autoresizingMask = [.width, .height]
         window.contentView = view
     }
 
-    func play()  { view.isPaused = false }
+    /// Resumes drawing.
+    func play() { view.isPaused = false }
+
+    /// Pauses drawing.
     func pause() { view.isPaused = true }
 
+    /// The renderer uses drawable-size updates directly and needs no extra state here.
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
+    /// Encodes one frame using the current shader uniforms.
     func draw(in view: MTKView) {
         guard let pass = view.currentRenderPassDescriptor,
               let drawable = view.currentDrawable,
@@ -56,11 +74,14 @@ final class MetalRenderer: NSObject, WallpaperRenderer, MTKViewDelegate {
 
         enc.setRenderPipelineState(pipeline)
         enc.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0)
+        // The vertex shader expands one triangle beyond the viewport, avoiding seams between primitives.
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         enc.endEncoding()
         cmd.present(drawable)
         cmd.commit()
     }
+
+    /// Updates the Metal view's preferred drawing rate.
     func setMaxFPS(_ fps: Int) {
         view.preferredFramesPerSecond = max(1, fps)
     }

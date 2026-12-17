@@ -1,5 +1,6 @@
 import SwiftUI
 
+/// Defines the menu bar scene for the wallpaper app.
 @main
 struct MyApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
@@ -11,11 +12,13 @@ struct MyApp: App {
     }
 }
 
+/// Displays wallpaper selection and the app's menu bar controls.
 struct MenuContent: View {
     @ObservedObject var delegate: AppDelegate
 
     var body: some View {
         ForEach(delegate.library.items) { item in
+            // Toggle renders the selected checkmark correctly in a MenuBarExtra menu.
             Toggle(item.name, isOn: Binding(
                 get: { delegate.library.activeID == item.id },
                 set: { _ in delegate.activate(item) }
@@ -30,7 +33,7 @@ struct MenuContent: View {
             }
         }
         Menu("Rotate Wallpapers") {
-            ForEach([0, 1, 5, 15, 30, 60], id: \.self) { minutes in
+            ForEach([0, 5, 15, 30, 60], id: \.self) { minutes in
                 Toggle(minutes == 0 ? "Off" : "Every \(minutes) min",
                        isOn: Binding(
                            get: { delegate.rotationMinutes == minutes },
