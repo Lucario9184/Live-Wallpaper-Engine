@@ -3,6 +3,7 @@ import Foundation
 import AppKit
 import UniformTypeIdentifiers
 import Combine
+import IOKit.ps
 
 final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     var windows: [WallpaperWindow] = []
@@ -29,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             self?.updatePlayback()
         }
         updateRotation()
+        watchPowerSource()
     }
 
     var renderers: [WallpaperRenderer] = []
@@ -64,8 +66,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             guard let r = makeRenderer() else { return nil }
             let w = WallpaperWindow(screen: screen)
             w.backgroundColor = .black
+            r.setMaxFPS(effectiveFPS)       // add this line
             r.attach(to: w)
-            r.play()
+            if powerAllowsPlayback { r.play() }   // replaces the plain r.play()
             renderers.append(r)
             w.orderFrontRegardless()
             NotificationCenter.default.addObserver(
@@ -78,9 +81,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
     func updatePlayback() {
-        let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         let anyVisible = windows.contains { $0.occlusionState.contains(.visible) }
-        let shouldPlay = anyVisible && !lowPower
+        let shouldPlay = anyVisible && powerAllowsPlayback
         renderers.forEach { shouldPlay ? $0.play() : $0.pause() }
     }
     
@@ -170,5 +172,63 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         guard items.count > 1 else { return }
         let current = items.firstIndex { $0.id == library.activeID } ?? -1
         activate(items[(current + 1) % items.count])
+    }
+    // MARK: - Power & frame rate
+
+    var isOnBattery: Bool {
+        let info = IOPSCopyPowerSourcesInfo().takeRetainedValue()
+        guard let type = IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() else { return false }
+        return (type as String) == kIOPSBatteryPowerValue
+    }
+
+    /// 0 = Auto
+    var frameRateCap: Int {
+        get { UserDefaults.standard.integer(forKey: "frameRateCap") }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "frameRateCap")
+            applyFPS()
+            objectWillChange.send()
+        }
+    }
+
+    var pauseOnBattery: Bool {
+        get { UserDefaults.standard.bool(forKey: "pauseOnBattery") }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "pauseOnBattery")
+            updatePlayback()
+            objectWillChange.send()
+        }
+    }
+
+    var effectiveFPS: Int {
+        let screenMax = NSScreen.main?.maximumFramesPerSecond ?? 60
+        if frameRateCap > 0 { return min(frameRateCap, screenMax) }
+        let saving = isOnBattery || ProcessInfo.processInfo.isLowPowerModeEnabled
+        return saving ? 15 : min(30, screenMax)
+    }
+
+    var powerAllowsPlayback: Bool {
+        if ProcessInfo.processInfo.isLowPowerModeEnabled { return false }
+        if pauseOnBattery && isOnBattery { return false }
+        return true
+    }
+
+    func applyFPS() {
+        renderers.forEach { $0.setMaxFPS(effectiveFPS) }
+    }
+
+    func applyPower() {
+        applyFPS()
+        updatePlayback()
+    }
+
+    func watchPowerSource() {
+        let ctx = Unmanaged.passUnretained(self).toOpaque()
+        let source = IOPSNotificationCreateRunLoopSource({ ctx in
+            guard let ctx else { return }
+            let me = Unmanaged<AppDelegate>.fromOpaque(ctx).takeUnretainedValue()
+            DispatchQueue.main.async { me.applyPower() }
+        }, ctx).takeRetainedValue()
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
     }
 }

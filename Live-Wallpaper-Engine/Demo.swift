@@ -19,6 +19,13 @@ const dots = Array.from({length: 120}, () => ({
 }));
 let running = true, raf;
 function frame(){
+    let last = 0;
+    function frame(now){
+      if (running) raf = requestAnimationFrame(frame);
+      const cap = window.wallpaperMaxFPS || 30;
+      if (now && now - last < 1000 / cap - 2) return;
+      last = now || 0;
+  // ...the existing drawing code stays below, unchanged
   g.fillStyle = 'rgba(11,11,26,0.2)'; g.fillRect(0,0,c.width,c.height);
   g.fillStyle = '#7c8cff';
   for (const d of dots){

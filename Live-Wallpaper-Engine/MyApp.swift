@@ -43,6 +43,19 @@ struct MenuContent: View {
         Button("Add Video…") { delegate.addVideo() }
         Button("Add Web Folder…") { delegate.addWebFolder() }
         Divider()
+        Menu("Frame Rate") {
+            ForEach([0, 15, 30, 60], id: \.self) { fps in
+                Toggle(fps == 0 ? "Auto" : "\(fps) fps",
+                       isOn: Binding(
+                           get: { delegate.frameRateCap == fps },
+                           set: { _ in delegate.frameRateCap = fps }
+                       ))
+            }
+        }
+        Toggle("Pause on Battery", isOn: Binding(
+            get: { delegate.pauseOnBattery },
+            set: { delegate.pauseOnBattery = $0 }
+        ))
         Toggle("Launch at Login", isOn: Binding(
             get: { delegate.launchAtLogin },
             set: { delegate.launchAtLogin = $0 }

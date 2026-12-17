@@ -28,4 +28,13 @@ final class WebRenderer: WallpaperRenderer {
 
     func play()  { webView.evaluateJavaScript("window.dispatchEvent(new Event('wallpaper-play'))") }
     func pause() { webView.evaluateJavaScript("window.dispatchEvent(new Event('wallpaper-pause'))") }
+    func setMaxFPS(_ fps: Int) {
+        let js = "window.wallpaperMaxFPS = \(fps);"
+        let controller = webView.configuration.userContentController
+        controller.removeAllUserScripts()
+        controller.addUserScript(WKUserScript(source: js,
+                                              injectionTime: .atDocumentStart,
+                                              forMainFrameOnly: true))
+        webView.evaluateJavaScript(js + "window.dispatchEvent(new Event('wallpaper-fps'))")
+    }
 }

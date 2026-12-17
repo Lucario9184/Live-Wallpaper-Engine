@@ -61,4 +61,7 @@ final class MetalRenderer: NSObject, WallpaperRenderer, MTKViewDelegate {
         cmd.present(drawable)
         cmd.commit()
     }
+    func setMaxFPS(_ fps: Int) {
+        view.preferredFramesPerSecond = max(1, fps)
+    }
 }
