@@ -3,6 +3,8 @@ import SwiftUI
 /// Defines the menu bar scene for the wallpaper app.
 @main
 struct MyApp: App {
+    // MARK: - Scene
+
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
 
     var body: some Scene {
@@ -14,6 +16,8 @@ struct MyApp: App {
 
 /// Displays wallpaper selection and the app's menu bar controls.
 struct MenuContent: View {
+    // MARK: - Menu content
+
     @ObservedObject var delegate: AppDelegate
 
     var body: some View {

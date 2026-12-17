@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     var accessedURL: URL? // Currently open security-scoped URL.
     var renderers: [WallpaperRenderer] = []
     private var rotationTimer: Timer?
+    private var windowObservers: [NSObjectProtocol] = []
 
     // MARK: - Lifecycle
 
@@ -69,6 +70,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
     /// Rebuilds one wallpaper window and renderer for each connected screen.
     func rebuild() {
+        windowObservers.forEach(NotificationCenter.default.removeObserver)
+        windowObservers.removeAll()
+
         renderers.forEach { $0.pause() }
         renderers.removeAll()
         windows.forEach { $0.close() }
@@ -82,12 +86,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             if powerAllowsPlayback { renderer.play() }
             renderers.append(renderer)
             window.orderFrontRegardless()
-            NotificationCenter.default.addObserver(
+            let observer = NotificationCenter.default.addObserver(
                 forName: NSWindow.didChangeOcclusionStateNotification,
                 object: window, queue: .main
             ) { [weak self] _ in
                 self?.updatePlayback()
             }
+            windowObservers.append(observer)
             return window
         }
     }

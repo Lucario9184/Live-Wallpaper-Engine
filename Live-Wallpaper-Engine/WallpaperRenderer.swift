@@ -2,6 +2,8 @@ import AppKit
 
 /// The rendering controls shared by video, web, and Metal wallpapers.
 protocol WallpaperRenderer: AnyObject {
+    // MARK: - Rendering
+
     /// Embeds the renderer in its screen's wallpaper window.
     func attach(to window: NSWindow)
 
